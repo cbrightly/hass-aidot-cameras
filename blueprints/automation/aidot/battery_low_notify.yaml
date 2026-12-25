@@ -1,0 +1,140 @@
+blueprint:
+  name: "AiDot: notify when a battery camera runs low"
+  description: >-
+    Send a notification when an AiDot battery camera's charge falls below a
+    level you choose and stays there, unless the camera is charging.
+
+
+    Steps: the camera's Battery sensor drops below the threshold - it stays
+    below for the delay - if a Charging sensor was chosen, it must be off -
+    the notification is sent. It fires once per crossing: the battery must
+    rise above the threshold again before the next one. A reading that comes
+    back low after the sensor was unavailable (a failed cloud poll, a reload)
+    is not a new crossing: it notifies only if the last notification was more
+    than a day ago.
+
+
+    Notes:
+
+    - The battery level comes from the AiDot cloud, which the camera updates
+      when it wakes, so it moves in steps and can be some minutes old. No
+      camera is woken for it.
+
+    - The Charging sensor exists on cameras that report charging (the
+      A001513 does); it is optional here.
+  domain: automation
+  author: cbrightly
+  source_url: https://github.com/cbrightly/hass-aidot-cameras/blob/main/blueprints/automation/aidot/battery_low_notify.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    battery:
+      name: Battery sensor
+      description: The camera's **Battery** sensor.
+      selector:
+        entity:
+          filter:
+            - integration: aidot
+              domain: sensor
+              device_class: battery
+    charging:
+      name: Charging sensor (optional)
+      description: >-
+        The same camera's **Charging** sensor. While it is on, no notification
+        is sent.
+      default: ""
+      selector:
+        entity:
+          filter:
+            - integration: aidot
+              domain: binary_sensor
+              device_class: battery_charging
+    threshold:
+      name: Threshold
+      description: Notify when the charge falls below this.
+      default: 20
+      selector:
+        number:
+          min: 5
+          max: 80
+          unit_of_measurement: "%"
+          mode: slider
+    delay_minutes:
+      name: Delay
+      description: >-
+        How long the charge must stay below the threshold first, so one low
+        reading does not notify.
+      default: 10
+      selector:
+        number:
+          min: 0
+          max: 120
+          unit_of_measurement: minutes
+          mode: box
+    notify_action:
+      name: Notify action
+      description: >-
+        The notify action to call, for example `notify.mobile_app_my_phone`
+        or a notify group.
+      default: notify.notify
+      selector:
+        text:
+    title:
+      name: Title
+      description: "A template. Available: `camera_name` and `level` (a number)."
+      default: "{{ camera_name }}: battery low"
+      selector:
+        text:
+    message:
+      name: Message
+      description: A template, with the same variables as the title.
+      default: "{{ camera_name }} is at {{ level }}%. Charge it or swap the battery."
+      selector:
+        text:
+          multiline: true
+
+mode: single
+max_exceeded: silent
+
+variables:
+  battery_entity: !input battery
+  charging_entity: !input charging
+  level: "{{ states(battery_entity) | int(0) }}"
+  # The camera's own (device) name, whatever the language; the sensor's name
+  # without " Battery" when there is no device to ask.
+  camera_name: >-
+    {% set dev = device_id(battery_entity) %}
+    {% set from_device = (device_attr(dev, 'name_by_user')
+                          or device_attr(dev, 'name')) if dev else none %}
+    {{ from_device
+       or (state_attr(battery_entity, 'friendly_name') or battery_entity)
+          | replace(' Battery', '') }}
+
+triggers:
+  - trigger: numeric_state
+    entity_id: !input battery
+    below: !input threshold
+    for:
+      minutes: !input delay_minutes
+
+conditions:
+  - alias: Not charging (when a Charging sensor was chosen)
+    condition: template
+    value_template: >-
+      {{ not charging_entity or not is_state(charging_entity, 'on') }}
+  # numeric_state re-arms while the sensor is unavailable, so every failed
+  # cloud poll or reload while the battery is low would otherwise notify again.
+  - alias: Not just back from unavailable (unless a day has passed)
+    condition: template
+    value_template: >-
+      {% set last = this.attributes.last_triggered %}
+      {{ trigger.from_state is none
+         or trigger.from_state.state not in ['unavailable', 'unknown']
+         or last is none
+         or now() - last > timedelta(days=1) }}
+
+actions:
+  - action: !input notify_action
+    data:
+      title: !input title
+      message: !input message

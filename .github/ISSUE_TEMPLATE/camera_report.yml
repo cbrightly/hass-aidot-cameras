@@ -1,0 +1,195 @@
+name: Camera report
+description: How a camera model behaves with the integration - what works and what does not
+title: "Camera report: "
+labels: [camera-report]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is how the table of supported cameras gets filled in:
+        https://github.com/cbrightly/python-aidot-cameras/blob/main/docs/CAMERAS.md#supported-cameras
+
+        A report is useful for any model the table lists as recognised only or
+        untested, and for a tested model that behaves differently for you. It
+        does not have to be a fault: "everything I tried works" is a report.
+        For one thing that broke, use the bug report instead.
+
+        **Remove addresses, device ids and account details before posting.**
+        Log lines name a camera by its device id, and its go2rtc stream is
+        named `aidot_` plus the first twelve characters of that id. Refer to a
+        camera by its model, never by the name you gave it.
+
+  - type: input
+    id: model
+    attributes:
+      label: Camera model
+      description: The model id, e.g. LK.IPC.A001108. Settings > Devices > the camera > device info. Put it in the title too.
+      placeholder: LK.IPC.A001108
+    validations:
+      required: true
+
+  - type: input
+    id: product
+    attributes:
+      label: What the camera is
+      description: The name it is sold under, and anything that sets it apart (pan and tilt, a floodlight).
+    validations:
+      required: false
+
+  - type: dropdown
+    id: power
+    attributes:
+      label: Power
+      options:
+        - Mains
+        - Battery
+        - Not sure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: transport
+    attributes:
+      label: Transport, if known
+      description: "The diagnostics download says it for each camera: `is_sdes` is true for SDES and false for DTLS."
+      options:
+        - DTLS
+        - SDES
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: Integration and library versions
+      description: Integration version from HACS; the library (python-aidot-cameras) version is under `versions` in the diagnostics download.
+      placeholder: integration 2.53.0, python-aidot-cameras 1.7.0
+    validations:
+      required: true
+
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      placeholder: "2026.12.2"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install_type
+    attributes:
+      label: Home Assistant installation
+      description: It decides whether a go2rtc program is on the machine. Home Assistant OS and Container ship one; Core does not unless you installed it.
+      options:
+        - Home Assistant OS
+        - Container
+        - Core
+        - Other or not sure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: go2rtc
+    attributes:
+      label: The go2rtc the cameras publish into
+      description: "The log line `go2rtc: publishing to ...` says which one is in use. It also carries that server's address, so answer here instead of pasting it."
+      options:
+        - The integration's own (nothing else installed)
+        - The go2rtc add-on
+        - The WebRTC Camera integration's
+        - One named by AIDOT_GO2RTC_API
+        - None
+        - Not sure
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works
+      description: Tick what you tried and saw working. Leave the rest unticked and say below which of those failed and which you did not try.
+      options:
+        - label: The camera appears as a device with its entities
+        - label: Live view on a WebRTC card
+        - label: Sound in the live view
+        - label: The HLS dialog (Picture card), with sound
+        - label: "`camera.record`"
+        - label: Snapshots
+        - label: The Motion event entity
+        - label: Motion notifications
+        - label: Cloud recordings in the media browser
+        - label: SD card recordings, listed
+        - label: SD card recordings, played
+        - label: "`aidot.talk` or the speaker media player"
+        - label: The live view's microphone button
+        - label: PTZ buttons
+        - label: Switches and other controls (say which below)
+        - label: Battery sensor
+
+  - type: textarea
+    id: does_not_work
+    attributes:
+      label: What does not work, and what you did not try
+      description: |
+        For each thing that failed - what you did, what you saw, and out of how
+        many attempts. A single failed view proves little on these cameras. The
+        camera's **Stream status** sensor (streaming, connecting, waking,
+        retrying, dormant, off, idle) and its attributes say why a card is
+        blank; give what it read.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Health lines and other log lines
+      description: |
+        A live session logs one line a minute under `aidot_cameras.camera.health`.
+        One or two of them say how much arrived and whether it came direct or
+        by the relay. Add any `custom_components.aidot` or `aidot_cameras`
+        warning or error from the time of a failure. Replace the device id
+        after `camera`, the `aidot_...` stream names and anything that looks
+        like an address, a key, a token or a password.
+      render: text
+
+  - type: markdown
+    attributes:
+      value: |
+        **Diagnostics.** On the camera's device page, open the three-dot menu
+        and choose **Download diagnostics**, then attach the file. It covers
+        every device on the account, by model:
+
+        - the versions of the camera library and of the upstream lights
+          library;
+        - each light's model, hardware version and online state;
+        - each camera's model, hardware and firmware version, the PTZ
+          directions and properties its model declares, whether it is SDES,
+          online and streaming, battery, SD card status, Wi-Fi signal, motion
+          detection and night vision settings, whether local control attached,
+          the live stream's connection health and path (direct or relay), and
+          the state of its certificate pin (the first 8 hex digits of the
+          fingerprint only), and when a pinned camera was last refused;
+        - devices the integration does not claim, by model and type.
+
+        Cameras and lights are listed without their names or device ids. The
+        integration redacts three things: the `local` and `remote` addresses of
+        the stream's candidate pairs, the address local control attached to
+        (it keeps whether that address is a private one), and the id and name
+        of each unclaimed device. Nothing else is redacted, so read the whole
+        file before attaching it.
+
+  - type: checkboxes
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      options:
+        - label: I have attached the diagnostics download, and read it first.
+
+  - type: checkboxes
+    id: scrubbed
+    attributes:
+      label: Before posting
+      options:
+        - label: I have removed addresses (IP and MAC), device ids, camera names and account details (email, password, tokens) from everything above and from the attached file.
+          required: true
