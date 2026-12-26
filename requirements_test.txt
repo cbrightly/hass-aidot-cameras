@@ -3,3 +3,4 @@ pytest-homeassistant-custom-component
 # turbojpeg at module load; the native lib is only used lazily on JPEG ops, so
 # the Python package alone satisfies the import in tests.
 PyTurboJPEG
+pyyaml>=5.4 # not directly required, pinned by Snyk to avoid a vulnerability
