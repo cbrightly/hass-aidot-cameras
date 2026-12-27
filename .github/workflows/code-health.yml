@@ -1,0 +1,145 @@
+name: Code health
+
+# Automated stand-ins for the security review and simplification pass that
+# were done by hand and had lapsed.
+#
+# - Security (blocking): bandit at medium severity and confidence, and an
+#   audit of the dependencies the manifest's requirements resolve to. A false
+#   positive is accepted only with "# nosec <id>  # <reason>" on its line. An
+#   advisory with no fixed release, about something this code does not use,
+#   is accepted only by name in .github/code-health/dependency_audit.py, and
+#   only until a fix exists or the code starts using it.
+# - Simplify (report only): complexity a change adds, new dead code, and new
+#   handlers that absorb a cancellation in a coroutine, against the pull
+#   request's base. The weekly run reports everything. The report script is
+#   the library's (scripts/code_health.py), so both repositories measure the
+#   same way.
+# - CodeQL: GitHub's static analysis, where code scanning is available (the
+#   public repository), with the security-and-quality suite: besides the
+#   security queries, code that cannot be meant (wrong argument counts,
+#   comparisons that are always the same, unreachable statements).
+#
+# The lint rules that find likely logic errors are in ruff.toml's selection,
+# and the changed lines no test ran are reported by ci.yml's test job.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  # Weekly, so a new advisory against a dependency is found without waiting
+  # for the next change. A failed scheduled run notifies the repository owner.
+  schedule:
+    - cron: "37 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  security:
+    name: Security (bandit, dependency audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: pip install bandit==1.9.4 pip-audit==2.10.1
+      - name: Bandit (medium severity and confidence and above)
+        run: >-
+          bandit -r custom_components
+          --severity-level medium --confidence-level medium
+          -f custom --msg-template
+          "::error file={relpath},line={line},title=bandit {test_id}::{msg}
+          Fix it; if it is a false positive, put '# nosec {test_id}  # <why>' on the line."
+      - name: Audit the dependencies the manifest resolves to
+        run: |
+          python -m venv "$RUNNER_TEMP/audit"
+          python - <<'PY' > "$RUNNER_TEMP/requirements.txt"
+          import json
+          print("\n".join(json.load(open("custom_components/aidot/manifest.json"))["requirements"]))
+          PY
+          cat "$RUNNER_TEMP/requirements.txt"
+          "$RUNNER_TEMP/audit/bin/pip" install -q -r "$RUNNER_TEMP/requirements.txt"
+          site=$("$RUNNER_TEMP/audit/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')
+          # pip-audit lists what it finds and dependency_audit.py judges it:
+          # any advisory fails the run, except one accepted there by name
+          # while no release fixes it and the code does not use what it is
+          # about. pip-audit exits 1 on any finding, so its own verdict is
+          # not the step's; with no report the judge fails.
+          pip-audit --path "$site" --progress-spinner off --desc on -f json -o "$RUNNER_TEMP/audit.json" || true
+          python .github/code-health/dependency_audit.py "$RUNNER_TEMP/audit.json" \
+            --source custom_components --source "$site/aidot_cameras"
+
+  simplify:
+    name: Simplify report (complexity, dead code; informational)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          fetch-depth: 0
+      - name: Check out the library's report script
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          repository: cbrightly/python-aidot-cameras
+          path: .code-health-tools
+          sparse-checkout: scripts/code_health.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: pip install radon==6.0.1 vulture==2.16
+      - name: Report
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -- --paths custom_components \
+            --allowlist .github/code-health/vulture_allowlist.py
+          case "$EVENT:$BASE" in
+            schedule:*|workflow_dispatch:*|*:|*:0000000000000000000000000000000000000000)
+              python .code-health-tools/scripts/code_health.py --full "$@" ;;
+            *)
+              python .code-health-tools/scripts/code_health.py --base "$BASE" "$@" ;;
+          esac
+
+  codeql:
+    name: CodeQL (python)
+    # Code scanning is not available on a private repository without a paid
+    # plan, so this runs where the integration is published.
+    if: github.repository == 'cbrightly/hass-aidot-cameras'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3  # v4.39.6
+        with:
+          languages: python
+          build-mode: none
+          queries: security-and-quality
+          # Left out: the suite's maintainability queries that only restate
+          # a deliberate pattern here (handlers that swallow and log) or
+          # that ruff and vulture already report with this repository's
+          # allowances (unused names, import cycles).
+          config: |
+            paths:
+              - custom_components
+            query-filters:
+              - exclude:
+                  id:
+                    - py/empty-except
+                    - py/cyclic-import
+                    - py/unsafe-cyclic-import
+                    - py/unused-import
+                    - py/unused-global-variable
+                    - py/unused-local-variable
+                    - py/repeated-import
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3  # v4.39.6
+        with:
+          category: /language:python
