@@ -1,0 +1,5 @@
+[report]
+# Home Assistant's own coverage configuration excludes these; nothing else is
+# excluded here.
+exclude_also =
+    if TYPE_CHECKING:

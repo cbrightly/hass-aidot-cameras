@@ -1,0 +1,215 @@
+talk:
+  name: Talk (two-way audio)
+  description: >-
+    Play an audio clip through an Aidot camera's speaker (push-to-talk / announce).
+    A live view is not required: the clip rides the live session when one is
+    open, and otherwise a temporary session is opened for it.
+  target:
+    entity:
+      integration: aidot
+      domain: camera
+  fields:
+    media:
+      name: Media
+      description: A media-source id or http(s) URL pointing to an audio file.
+      required: true
+      example: "media-source://media_source/local/doorbell.mp3"
+      selector:
+        text:
+    max_seconds:
+      name: Max seconds
+      description: Maximum talk duration (safety cap).
+      required: false
+      default: 30
+      selector:
+        number:
+          min: 1
+          max: 300
+          unit_of_measurement: seconds
+
+ptz:
+  name: PTZ move
+  description: >-
+    Move an Aidot PTZ camera. The known PTZ model (A001064) pans only: left,
+    right and stop; it ignores the other directions. One call is one small step,
+    or give a duration to pan on. The command rides the live session,
+    so the camera must be streaming - open the live view first. Use direction
+    "stop" to halt motion.
+  target:
+    entity:
+      integration: aidot
+      domain: camera
+  fields:
+    direction:
+      name: Direction
+      description: Movement direction (or zoom / stop).
+      required: true
+      example: "left"
+      selector:
+        select:
+          options:
+            - up
+            - down
+            - left
+            - right
+            - left_up
+            - left_down
+            - right_up
+            - right_down
+            - zoom_in
+            - zoom_out
+            - stop
+    speed:
+      name: Speed
+      description: Sent along, but the A001064 ignores it.
+      required: false
+      default: 4
+      selector:
+        number:
+          min: 1
+          max: 8
+    duration:
+      name: Duration
+      description: >-
+        How long to pan left or right. Without it the camera moves one small
+        step.
+      required: false
+      example: 3
+      selector:
+        number:
+          min: 0.2
+          max: 30
+          step: 0.1
+          unit_of_measurement: seconds
+
+stop_sd_playback:
+  name: Stop SD card playback
+  description: >-
+    Stop fetching a recording off an Aidot camera's SD card and free the
+    camera for the live view. The first play of a card recording fetches it
+    first, which holds the camera's single media stream for about the clip's
+    length (two minutes at most); this ends the fetch early. What was fetched
+    so far is played, and the whole recording is fetched again on a play
+    after ten minutes.
+  target:
+    entity:
+      integration: aidot
+      domain: camera
+
+wake:
+  name: Wake camera
+  description: >-
+    Wake a battery camera now, ahead of a view or a recording. The same
+    request the AiDot app sends when its live view opens; a battery camera's
+    wake can take 40 seconds or more, which a 60-second camera.record
+    otherwise spends waiting for the first picture. Call it about 45 seconds
+    before the recording. The wake alone lets the camera sleep again about 25
+    seconds later, so keep-alive renewals follow it for "hold" seconds, ending
+    early once a view opens. Refused on a mains camera, which never sleeps.
+  target:
+    entity:
+      integration: aidot
+      domain: camera
+  fields:
+    hold:
+      name: Hold awake
+      description: Seconds to keep the camera awake after the wake, until a view opens. 0 sends the wake alone.
+      required: false
+      default: 60
+      selector:
+        number:
+          min: 0
+          max: 300
+          unit_of_measurement: seconds
+
+sleep:
+  name: Sleep camera
+  description: >-
+    Ask the AiDot cloud to put a battery camera to sleep: the request the AiDot
+    app sends when its live view closes. The cloud accepts it, but measured on
+    the A001513 the camera still sleeps on its own about 28 seconds after its
+    last keep-alive, sent or not. Refused while the camera is streaming or
+    fetching a card recording, and on a mains camera, which never sleeps.
+  target:
+    entity:
+      integration: aidot
+      domain: camera
+
+delete_sd_recording:
+  name: Delete SD card recording
+  description: >-
+    Delete one recording off the camera's SD card, as the app's delete does.
+    Name it by the key the media browser uses for it, or by its exact start
+    time. The camera must be streaming (open the live view first). This
+    cannot be undone.
+  target:
+    entity:
+      integration: aidot
+      domain: camera
+  fields:
+    key:
+      name: Recording key
+      description: The recording's key, as in its media-browser identifier.
+      required: false
+      selector:
+        text:
+    started_at:
+      name: Started at
+      description: The recording's start time, to the second.
+      required: false
+      selector:
+        datetime:
+
+get_zones:
+  name: Get camera zones
+  description: >-
+    Read a camera's privacy zones and detection zones from the camera. A
+    battery camera is woken for it. The camera uncovers its privacy zones for a
+    moment each time they are read, so do not call this on a schedule. The page that draws them, opened with
+    "Visit" on the camera's device page, uses this too.
+  target:
+    entity:
+      integration: aidot
+      domain: camera
+
+set_privacy_zones:
+  name: Set privacy zones
+  description: >-
+    Black out parts of the camera's picture, in the live view and in what it
+    records, in place of the zones it had. An empty list shows the whole
+    picture again. At most four.
+  target:
+    entity:
+      integration: aidot
+      domain: camera
+  fields:
+    zones:
+      name: Zones
+      description: >-
+        Rectangles, each with left, top, right and bottom in per cent of the
+        picture, counted from its top left corner.
+      required: true
+      example: '[{"left": 0, "top": 0, "right": 30, "bottom": 50}]'
+      selector:
+        object:
+
+set_detection_zones:
+  name: Set detection zones
+  description: >-
+    Have the camera look for people, pets and vehicles only in parts of its
+    picture, in place of the zones it had. An empty list makes it watch the
+    whole picture. At most four.
+  target:
+    entity:
+      integration: aidot
+      domain: camera
+  fields:
+    zones:
+      name: Zones
+      description: >-
+        Rectangles, each with left, top, right and bottom in per cent of the
+        picture, counted from its top left corner.
+      required: true
+      example: '[{"left": 20, "top": 40, "right": 80, "bottom": 100}]'
+      selector:
+        object:
